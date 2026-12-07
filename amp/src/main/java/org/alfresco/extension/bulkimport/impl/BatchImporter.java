@@ -40,12 +40,14 @@ public interface BatchImporter
      * @param batch                 The batch to import <i>(may be null or empty, though both of those states result in nothing happening)</i>.
      * @param replaceExisting       Flag indicating whether existing nodes are to be replaced or skipped.
      * @param dryRun                Flag indicating that the import should be a "dry run" (nothing written to the repository).
+     * @param preserveNodeUuids     Flag indicating that <code>sys:node-uuid</code> from metadata should be used at createNode time (ACP-style).
      * @throws InterruptedException If the batch is interrupted during processing.
      */
     public void importBatch(String  userId,
                             NodeRef target,
                             Batch   batch,
                             boolean replaceExisting,
-                            boolean dryRun)
+                            boolean dryRun,
+                            boolean preserveNodeUuids)
         throws InterruptedException;
 }

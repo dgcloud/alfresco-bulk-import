@@ -54,6 +54,7 @@
       <fieldset><legend>Target Settings</legend>
         <p><label for="targetPath">Target space:</label> <input type="text" id="targetPath" name="targetPath" size="80" required/></p>
         <p><label for="replaceExisting">Replace:</label> <input type="checkbox" id="replaceExisting" name="replaceExisting" value="true" unchecked/> checked means files that already exist in the repository will be updated or replaced, depending on whether they're versioned or not</p>
+        <p><label for="preserveNodeUuids">Preserve Node UUIDs:</label> <input type="checkbox" id="preserveNodeUuids" name="preserveNodeUuids" value="true" unchecked/> checked means new nodes are created with <code>sys:node-uuid</code> from metadata (ACP-style). The target store must not already contain those UUIDs</p>
         <p><label for="dryRun">Dry run:</label> <input type="checkbox" id="dryRun" name="dryRun" value="true" unchecked/> checked means run through the process without writing to the repository</p>
       </fieldset>
 

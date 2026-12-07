@@ -62,8 +62,9 @@ public final class Scanner
     private final static long     SLEEP_TIME = 10L;
     private final static TimeUnit SLEEP_TIME_UNITS = TimeUnit.MINUTES;
     
-    private final static String PARAMETER_REPLACE_EXISTING = "replaceExisting";
-    private final static String PARAMETER_DRY_RUN          = "dryRun";
+    private final static String PARAMETER_REPLACE_EXISTING   = "replaceExisting";
+    private final static String PARAMETER_DRY_RUN            = "dryRun";
+    private final static String PARAMETER_PRESERVE_NODE_UUIDS = "preserveNodeUuids";
     
     private final static int MULTITHREADING_THRESHOLD = 3;    // The number of batches above which multi-threading kicks in
 
@@ -84,6 +85,7 @@ public final class Scanner
     // Parameters
     private final boolean replaceExisting;
     private final boolean dryRun;
+    private final boolean preserveNodeUuids;
 
     // Stateful unpleasantness
     private Map<String, List<String>>                   parameters;
@@ -132,8 +134,9 @@ public final class Scanner
         this.batchImporter      = batchImporter;
         this.completionHandlers = completionHandlers;
         
-        this.replaceExisting = parameters.get(PARAMETER_REPLACE_EXISTING) == null ? false : Boolean.parseBoolean(parameters.get(PARAMETER_REPLACE_EXISTING).get(0));
-        this.dryRun          = parameters.get(PARAMETER_DRY_RUN)          == null ? false : Boolean.parseBoolean(parameters.get(PARAMETER_DRY_RUN).get(0));
+        this.replaceExisting   = parameters.get(PARAMETER_REPLACE_EXISTING)    == null ? false : Boolean.parseBoolean(parameters.get(PARAMETER_REPLACE_EXISTING).get(0));
+        this.dryRun            = parameters.get(PARAMETER_DRY_RUN)             == null ? false : Boolean.parseBoolean(parameters.get(PARAMETER_DRY_RUN).get(0));
+        this.preserveNodeUuids = parameters.get(PARAMETER_PRESERVE_NODE_UUIDS) == null ? false : Boolean.parseBoolean(parameters.get(PARAMETER_PRESERVE_NODE_UUIDS).get(0));
 
         this.currentBatchNumber   = 0;
         this.currentBatch         = null;
@@ -330,7 +333,7 @@ public final class Scanner
             else
             {
                 // Import the batch directly on this thread
-                batchImporter.importBatch(userId, target, batch, replaceExisting, dryRun);
+                batchImporter.importBatch(userId, target, batch, replaceExisting, dryRun, preserveNodeUuids);
                 
                 // Check if the multi-threading threshold has been reached
                 multiThreadedImport = filePhase && currentBatchNumber >= MULTITHREADING_THRESHOLD;
@@ -469,7 +472,7 @@ public final class Scanner
         {
             try
             {
-                batchImporter.importBatch(userId, target, batch, replaceExisting, dryRun);
+                batchImporter.importBatch(userId, target, batch, replaceExisting, dryRun, preserveNodeUuids);
             }
             catch (final Throwable t)
             {

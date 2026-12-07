@@ -1,15 +1,15 @@
-<img align="right" width="96px" height="96px" src="https://raw.github.com/pmonks/alfresco-bulk-import/master/icon.png">
+<img align="right" width="96px" height="96px" src="https://raw.githubusercontent.com/dgcloud/alfresco-bulk-import/master/icon.png">
 
 # Alfresco Bulk Import Tool
 
-[![Build Status](https://github.com/pmonks/alfresco-bulk-import/actions/workflows/build.yml/badge.svg)](https://github.com/pmonks/alfresco-bulk-import/actions/workflows/build.yml)
-[![Downloads](https://img.shields.io/github/downloads/pmonks/alfresco-bulk-import/latest/total.svg)](https://github.com/pmonks/alfresco-bulk-import/releases)
-[![Open Issues](https://img.shields.io/github/issues/pmonks/alfresco-bulk-import.svg)](https://github.com/pmonks/alfresco-bulk-import/issues)
-[![License](https://img.shields.io/github/license/pmonks/alfresco-bulk-import.svg)](https://github.com/pmonks/alfresco-bulk-import/blob/master/LICENSE)
-[![Codacy](https://api.codacy.com/project/badge/Grade/53b50c15d3614e30bb6d963dc7563349)](https://www.codacy.com/app/pmonks/alfresco-bulk-import)
-[![Code Climate](https://codeclimate.com/github/pmonks/alfresco-bulk-import/badges/gpa.svg)](https://codeclimate.com/github/pmonks/alfresco-bulk-import)
-[![GitHub Stats](https://img.shields.io/badge/github-stats-ff5500.svg)](http://githubstats.com/pmonks/alfresco-bulk-import)
-[![Project Stats](https://www.openhub.net/p/alfresco-bulk-import/widgets/project_thin_badge.gif)](https://www.openhub.net/p/alfresco-bulk-import)
+[![Build Status](https://github.com/dgcloud/alfresco-bulk-import/actions/workflows/build.yml/badge.svg)](https://github.com/dgcloud/alfresco-bulk-import/actions/workflows/build.yml)
+[![Downloads](https://img.shields.io/github/downloads/dgcloud/alfresco-bulk-import/latest/total.svg)](https://github.com/dgcloud/alfresco-bulk-import/releases)
+[![Open Issues](https://img.shields.io/github/issues/dgcloud/alfresco-bulk-import.svg)](https://github.com/dgcloud/alfresco-bulk-import/issues)
+[![License](https://img.shields.io/github/license/dgcloud/alfresco-bulk-import.svg)](https://github.com/dgcloud/alfresco-bulk-import/blob/master/LICENSE)
+
+This repository is the **dgcloud** fork of the Bulk Import Tool, maintained for
+**Alfresco Content Services 25.3+**. Upstream history and wiki remain useful for
+concepts and older releases.
 
 ## Compatibility
 * Alfresco Content Services / Community **25.3+**
@@ -34,8 +34,8 @@ mvn -B clean verify
 
 The AMP is produced at:
 
-* `amp/target/alfresco-bulk-import-3.0.0-SNAPSHOT.amp`
-* `contrib/sources/sample-source/target/sample-bulk-import-source-3.0.0-SNAPSHOT.amp` (optional sample source)
+* `amp/target/alfresco-bulk-import-4.0.0.amp`
+* `contrib/sources/sample-source/target/sample-bulk-import-source-4.0.0.amp` (optional sample source)
 
 ## Installation (AMP)
 Install into the Alfresco repository WAR with the Module Management Tool:
@@ -52,32 +52,73 @@ before starting the container.
 
 After restart, open the UI at `/alfresco/s/bulk/import` (admin user).
 
+## Preserving Node UUIDs
+By default, imported nodes get new UUIDs. To keep the original NodeRef UUID (ACP-style
+`CREATE_NEW_WITH_UUID`):
+
+1. Ensure each item's metadata includes `sys:node-uuid` (alfresco-bulk-export already exports this).
+2. On the import UI, enable **Preserve Node UUIDs**, or pass `preserveNodeUuids=true` to the initiate web script / repository action parameters.
+
+Notes:
+
+* Only applies to **newly created** nodes. Existing nodes matched by name are not retargeted by UUID.
+* The destination store must not already contain the same UUID, or creation fails with a clear error.
+* Associations that reference other imported NodeRefs will only resolve if those targets were also imported with preserved UUIDs.
+
+## Content metadata and ACS restrictions
+ACS blocks setting `d:content` properties through `NodeService#addProperties` for most callers
+(`ContentPropertyRestrictionInterceptor`). Metadata produced by bulk-export often includes a
+string `cm:content` entry; the importer **skips** those string content properties and streams
+file bytes via `ContentService` instead.
+
+For in-place imports that need to set `ContentData` via `NodeService`, the module whitelists
+`BatchImporterImpl` through `contentPropertyRestrictions.whitelist` in its
+`alfresco-global.properties` fragment.
+
+## Date formats in metadata
+Map-based metadata loaders accept ISO-8601 dates and also legacy values commonly emitted by
+alfresco-bulk-export:
+
+* `yyyy-MM-dd HH:mm:ss`
+* `yyyy-MM-dd`
+* the keyword `NOW`
+
 ## Documentation
- * [Installation](https://github.com/pmonks/alfresco-bulk-import/wiki/Installation)
- * [Usage](https://github.com/pmonks/alfresco-bulk-import/wiki/Usage)
- * [Troubleshooting Tips](https://github.com/pmonks/alfresco-bulk-import/wiki/Troubleshooting)
- * [FAQ](https://github.com/pmonks/alfresco-bulk-import/wiki/FAQ)
- * [All Documentation](https://github.com/pmonks/alfresco-bulk-import/wiki/Home)
+ * [Changelog](CHANGELOG.md)
+ * [Installation](https://github.com/pmonks/alfresco-bulk-import/wiki/Installation) (upstream wiki)
+ * [Usage](https://github.com/pmonks/alfresco-bulk-import/wiki/Usage) (upstream wiki)
+ * [Troubleshooting Tips](https://github.com/pmonks/alfresco-bulk-import/wiki/Troubleshooting) (upstream wiki)
+ * [FAQ](https://github.com/pmonks/alfresco-bulk-import/wiki/FAQ) (upstream wiki)
+ * [All Documentation](https://github.com/pmonks/alfresco-bulk-import/wiki/Home) (upstream wiki)
 
 ## Resources
+ * [Releases](https://github.com/dgcloud/alfresco-bulk-import/releases)
  * [Mailing List](https://groups.google.com/forum/#!forum/alfresco-bulk-filesystem-import)
- * [Known Issues](https://github.com/pmonks/alfresco-bulk-import/labels/bug)
+ * [Known Issues](https://github.com/dgcloud/alfresco-bulk-import/labels/bug)
 
 Older resources (less relevant for v2.0+):
+ * [Upstream project (pmonks)](https://github.com/pmonks/alfresco-bulk-import)
  * [Project site for v1.x](https://github.com/pmonks/alfresco-bulk-filesystem-import)
  * [Alfresco DevCon 2011 presentation](http://www.slideshare.net/alfresco/taking-your-bulk-content-ingestions-to-the-next-level)
  * [Design overview from 2009](http://blogs.alfresco.com/wp/pmonks/2009/10/22/bulk-import-from-a-filesystem/)
 
 ## What's New?
- * [Commit log](https://github.com/pmonks/alfresco-bulk-import/commits/master)
+### 4.0.0
+* Targets **Alfresco Content Services 25.3+** and **Java 17**
+* AMP packaging via Maven Assembly + Alfresco SDK 4.12; Log4j2; updated jQuery / jQuery UI; GitHub Actions CI
+* Legacy date parsing for bulk-export metadata (`yyyy-MM-dd HH:mm:ss`, `yyyy-MM-dd`, `NOW`)
+* Honours ACS `ContentPropertyRestrictionInterceptor` (skip string `cm:content` in metadata; whitelist for in-place `ContentData`)
+* Optional **Preserve Node UUIDs** (`preserveNodeUuids` / `sys:node-uuid`)
+
+See also [CHANGELOG.md](CHANGELOG.md) and the [commit log](https://github.com/dgcloud/alfresco-bulk-import/commits/master).
 
 ## Contributing
-Please see [Contributing](https://github.com/pmonks/alfresco-bulk-import/blob/master/.github/CONTRIBUTING.md).
+Please see [Contributing](https://github.com/dgcloud/alfresco-bulk-import/blob/master/.github/CONTRIBUTING.md).
 
 ## Attributions
- * [Contributors list](https://github.com/pmonks/alfresco-bulk-import/blob/master/CONTRIBUTORS.md)
+ * [Contributors list](https://github.com/dgcloud/alfresco-bulk-import/blob/master/CONTRIBUTORS.md)
  * Icon adapted from [Appzgear](http://www.flaticon.com/free-icon/arrow-pointing-down-a-container_26007) on [www.flaticon.com](http://www.flaticon.com/).
- * [Contributing](https://github.com/pmonks/alfresco-bulk-import/blob/master/.github/CONTRIBUTING.md) file heavily inspired by the [Atom](https://github.com/atom/atom/blob/master/CONTRIBUTING.md) project.
+ * [Contributing](https://github.com/dgcloud/alfresco-bulk-import/blob/master/.github/CONTRIBUTING.md) file heavily inspired by the [Atom](https://github.com/atom/atom/blob/master/CONTRIBUTING.md) project.
 
 ## Commercial Support
 **This extension is not supported by [Alfresco Software Inc.](http://www.alfresco.com/)**,

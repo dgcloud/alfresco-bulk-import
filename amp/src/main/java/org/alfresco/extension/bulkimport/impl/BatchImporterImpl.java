@@ -82,6 +82,7 @@ public final class BatchImporterImpl
     private final NodeService        nodeService;
     private final VersionService     versionService;
     private final ContentService     contentService;
+    private final NamespaceService   namespaceService;
     private final DictionaryService  dictionaryService;
     
     
@@ -105,19 +106,21 @@ public final class BatchImporterImpl
         this.nodeService       = serviceRegistry.getNodeService();
         this.versionService    = serviceRegistry.getVersionService();
         this.contentService    = serviceRegistry.getContentService();
+        this.namespaceService  = serviceRegistry.getNamespaceService();
         this.dictionaryService = serviceRegistry.getDictionaryService();
     }
     
 
     /**
-     * @see org.alfresco.extension.bulkimport.impl.BatchImporter#importBatch(String, NodeRef, Batch, boolean, boolean)
+     * @see org.alfresco.extension.bulkimport.impl.BatchImporter#importBatch(String, NodeRef, Batch, boolean, boolean, boolean)
      */
     @Override
     public final void importBatch(final String  userId,
                                   final NodeRef target,
                                   final Batch   batch,
                                   final boolean replaceExisting,
-                                  final boolean dryRun)
+                                  final boolean dryRun,
+                                  final boolean preserveNodeUuids)
         throws InterruptedException,
                OutOfOrderBatchException
     {
@@ -133,7 +136,7 @@ public final class BatchImporterImpl
             public Object doWork()
                 throws Exception
             {
-                importBatchInTxn(target, batch, replaceExisting, dryRun);
+                importBatchInTxn(target, batch, replaceExisting, dryRun, preserveNodeUuids);
                 return(null);
             }
         }, userId);
@@ -149,7 +152,8 @@ public final class BatchImporterImpl
     private final void importBatchInTxn(final NodeRef target,
                                         final Batch   batch,
                                         final boolean replaceExisting,
-                                        final boolean dryRun)
+                                        final boolean dryRun,
+                                        final boolean preserveNodeUuids)
         throws InterruptedException,
                OutOfOrderBatchException
     {
@@ -164,7 +168,7 @@ public final class BatchImporterImpl
                 // Disable the auditable aspect's behaviours for this transaction, to allow creation & modification dates to be set
                 behaviourFilter.disableBehaviour(ContentModel.ASPECT_AUDITABLE);
                 
-                importBatchImpl(target, batch, replaceExisting, dryRun);
+                importBatchImpl(target, batch, replaceExisting, dryRun, preserveNodeUuids);
                 return(null);
             }
         },
@@ -178,7 +182,8 @@ public final class BatchImporterImpl
     private final void importBatchImpl(final NodeRef target,
                                        final Batch   batch,
                                        final boolean replaceExisting,
-                                       final boolean dryRun)
+                                       final boolean dryRun,
+                                       final boolean preserveNodeUuids)
         throws InterruptedException
     {
         if (batch != null)
@@ -187,7 +192,7 @@ public final class BatchImporterImpl
             {
                 if (importStatus.isStopping() || Thread.currentThread().isInterrupted()) throw new InterruptedException(Thread.currentThread().getName() + " was interrupted. Terminating early.");
                 
-                importItem(target, item, replaceExisting, dryRun);
+                importItem(target, item, replaceExisting, dryRun, preserveNodeUuids);
             }
         }
     }
@@ -196,14 +201,15 @@ public final class BatchImporterImpl
     private final void importItem(final NodeRef                               target,
                                   final BulkImportItem<BulkImportItemVersion> item,
                                   final boolean                               replaceExisting,
-                                  final boolean                               dryRun)
+                                  final boolean                               dryRun,
+                                  final boolean                               preserveNodeUuids)
         throws InterruptedException
     {
         try
         {
             if (trace(log)) trace(log, "Importing " + (item.isDirectory() ? "directory " : "file ") + String.valueOf(item) + ".");
             
-            NodeRef nodeRef     = findOrCreateNode(target, item, replaceExisting, dryRun);
+            NodeRef nodeRef     = findOrCreateNode(target, item, replaceExisting, dryRun, preserveNodeUuids);
             boolean isDirectory = item.isDirectory();
             
             if (nodeRef != null)
@@ -211,11 +217,11 @@ public final class BatchImporterImpl
                 // We're creating or replacing the item, so import it
                 if (isDirectory)
                 {
-                    importDirectory(nodeRef, item, dryRun);
+                    importDirectory(nodeRef, item, dryRun, preserveNodeUuids);
                 }
                 else
                 {
-                    importFile(nodeRef, item, dryRun);
+                    importFile(nodeRef, item, dryRun, preserveNodeUuids);
                 }
             }
             
@@ -241,7 +247,8 @@ public final class BatchImporterImpl
     private final NodeRef findOrCreateNode(final NodeRef                               target,
                                            final BulkImportItem<BulkImportItemVersion> item,
                                            final boolean                               replaceExisting,
-                                           final boolean                               dryRun)
+                                           final boolean                               dryRun,
+                                           final boolean                               preserveNodeUuids)
     {
         NodeRef result           = null;
         String  nodeName         = item.getName();
@@ -282,18 +289,40 @@ public final class BatchImporterImpl
         {
             String itemType      = item.getVersions().first().getType();
             QName  itemTypeQName = itemType == null ? (isDirectory ? ContentModel.TYPE_FOLDER : ContentModel.TYPE_CONTENT) : createQName(serviceRegistry, itemType);
+            String preservedUuid = preserveNodeUuids ? extractPreservedNodeUuid(item) : null;
 
             if (dryRun)
             {
-                if (info(log)) info(log, "[DRY RUN] Would have created new node of type '" + String.valueOf(itemTypeQName) + "' with qname '" + String.valueOf(nodeQName) + "' within node '" + String.valueOf(parentNodeRef) + "' with parent association '" + String.valueOf(parentAssocQName) + "'.");
-                result = new NodeRef(StoreRef.STORE_REF_WORKSPACE_SPACESSTORE, "dry-run-fake-created-node-ref");
+                if (info(log)) info(log, "[DRY RUN] Would have created new node of type '" + String.valueOf(itemTypeQName) + "' with qname '" + String.valueOf(nodeQName) + "' within node '" + String.valueOf(parentNodeRef) + "' with parent association '" + String.valueOf(parentAssocQName) + "'" +
+                                         (preservedUuid != null ? (" and preserved UUID '" + preservedUuid + "'") : "") + ".");
+                result = new NodeRef(StoreRef.STORE_REF_WORKSPACE_SPACESSTORE,
+                                     preservedUuid != null ? preservedUuid : "dry-run-fake-created-node-ref");
             }
             else
             {
-                if (trace(log)) trace(log, "Creating new node of type '" + String.valueOf(itemTypeQName) + "' with qname '" + String.valueOf(nodeQName) + "' within node '" + String.valueOf(parentNodeRef) + "' with parent association '" + String.valueOf(parentAssocQName) + "'.");
+                if (trace(log)) trace(log, "Creating new node of type '" + String.valueOf(itemTypeQName) + "' with qname '" + String.valueOf(nodeQName) + "' within node '" + String.valueOf(parentNodeRef) + "' with parent association '" + String.valueOf(parentAssocQName) + "'" +
+                                           (preservedUuid != null ? (" and preserved UUID '" + preservedUuid + "'") : "") + ".");
                 Map<QName, Serializable> props = new HashMap<>();
                 props.put(ContentModel.PROP_NAME, nodeName);
-                result = nodeService.createNode(parentNodeRef, parentAssocQName, nodeQName, itemTypeQName, props).getChildRef();
+                if (preservedUuid != null)
+                {
+                    props.put(ContentModel.PROP_NODE_UUID, preservedUuid);
+                }
+                try
+                {
+                    result = nodeService.createNode(parentNodeRef, parentAssocQName, nodeQName, itemTypeQName, props).getChildRef();
+                }
+                catch (final RuntimeException e)
+                {
+                    if (preservedUuid != null)
+                    {
+                        throw new IllegalStateException(
+                            "Failed to create node '" + nodeName + "' with preserved UUID '" + preservedUuid +
+                            "'. Probable cause: a node with that UUID already exists in the store, or the UUID is invalid. " +
+                            "Disable 'preserveNodeUuids' or remove the conflicting node and retry.", e);
+                    }
+                    throw e;
+                }
             }
         }
         else if (replaceExisting)
@@ -308,6 +337,68 @@ public final class BatchImporterImpl
         }
         
         return(result);
+    }
+
+
+    /**
+     * Reads <code>sys:node-uuid</code> from the first (oldest / head-first) version metadata, if present.
+     * Accepts prefix form, full QName string, and plain <code>sys:node-uuid</code>.
+     */
+    /**
+     * True if the property is (or must be treated as) <code>d:content</code>.
+     * Used to honour ACS content-property restrictions on NodeService.
+     */
+    private final boolean isContentTypedProperty(final QName propertyQName, final Serializable value)
+    {
+        if (value instanceof ContentData)
+        {
+            return true;
+        }
+        if (ContentModel.PROP_CONTENT.equals(propertyQName))
+        {
+            return true;
+        }
+        final PropertyDefinition definition = dictionaryService.getProperty(propertyQName);
+        return definition != null && DataTypeDefinition.CONTENT.equals(definition.getDataType().getName());
+    }
+
+
+    private final String extractPreservedNodeUuid(final BulkImportItem<BulkImportItemVersion> item)
+    {
+        if (item.getVersions() == null || item.getVersions().isEmpty())
+        {
+            return null;
+        }
+
+        final BulkImportItemVersion firstVersion = item.getVersions().first();
+        if (firstVersion == null || !firstVersion.hasMetadata())
+        {
+            return null;
+        }
+
+        final Map<String, Serializable> metadata = firstVersion.getMetadata();
+        if (metadata == null || metadata.isEmpty())
+        {
+            return null;
+        }
+
+        Serializable raw = metadata.get("sys:node-uuid");
+        if (raw == null)
+        {
+            raw = metadata.get(ContentModel.PROP_NODE_UUID.toPrefixString(namespaceService));
+        }
+        if (raw == null)
+        {
+            raw = metadata.get(ContentModel.PROP_NODE_UUID.toString());
+        }
+
+        if (raw == null)
+        {
+            return null;
+        }
+
+        final String uuid = String.valueOf(raw).trim();
+        return uuid.isEmpty() ? null : uuid;
     }
     
     
@@ -350,7 +441,8 @@ public final class BatchImporterImpl
 
     private final void importDirectory(final NodeRef                               nodeRef,
                                        final BulkImportItem<BulkImportItemVersion> item,
-                                       final boolean                               dryRun)
+                                       final boolean                               dryRun,
+                                       final boolean                               preserveNodeUuids)
         throws InterruptedException
     {
         if (item.getVersions() != null &&
@@ -369,7 +461,7 @@ public final class BatchImporterImpl
             }
             
             // Import the last version's metadata only
-            importVersionMetadata(nodeRef, lastVersion, dryRun);
+            importVersionMetadata(nodeRef, lastVersion, dryRun, preserveNodeUuids);
         }
         else
         {
@@ -382,7 +474,8 @@ public final class BatchImporterImpl
 
     private final void importFile(final NodeRef                               nodeRef,
                                   final BulkImportItem<BulkImportItemVersion> item,
-                                  final boolean                               dryRun)
+                                  final boolean                               dryRun,
+                                  final boolean                               preserveNodeUuids)
         throws InterruptedException
     {
         final int numberOfVersions = item.getVersions().size();
@@ -393,7 +486,7 @@ public final class BatchImporterImpl
         }
         else if (numberOfVersions == 1)
         {
-            importVersion(nodeRef, null, item.getVersions().first(), dryRun, true);
+            importVersion(nodeRef, null, item.getVersions().first(), dryRun, true, preserveNodeUuids);
         }
         else
         {
@@ -414,7 +507,7 @@ public final class BatchImporterImpl
             {
                 if (importStatus.isStopping() || Thread.currentThread().isInterrupted()) throw new InterruptedException(Thread.currentThread().getName() + " was interrupted. Terminating early.");
                 
-                importVersion(nodeRef, previousVersion, version, dryRun, false);
+                importVersion(nodeRef, previousVersion, version, dryRun, false, preserveNodeUuids);
                 previousVersion = version;
             }
         }
@@ -427,7 +520,8 @@ public final class BatchImporterImpl
                                      final BulkImportItemVersion previousVersion,
                                      final BulkImportItemVersion version,
                                      final boolean               dryRun,
-                                     final boolean               onlyOneVersion)
+                                     final boolean               onlyOneVersion,
+                                     final boolean               preserveNodeUuids)
         throws InterruptedException
     {
         Map<String, Serializable> versionProperties = new HashMap<>();
@@ -438,7 +532,7 @@ public final class BatchImporterImpl
             throw new IllegalStateException("version was null. This is indicative of a bug in the chosen import source.");
         }
         
-        importVersionContentAndMetadata(nodeRef, version, dryRun);
+        importVersionContentAndMetadata(nodeRef, version, dryRun, preserveNodeUuids);
         
         if (previousVersion != null && version.getVersionNumber() != null)
         {
@@ -481,12 +575,13 @@ public final class BatchImporterImpl
     
     private final void importVersionContentAndMetadata(final NodeRef               nodeRef,
                                                        final BulkImportItemVersion version,
-                                                       final boolean               dryRun)
+                                                       final boolean               dryRun,
+                                                       final boolean               preserveNodeUuids)
         throws InterruptedException
     {
         if (version.hasMetadata())
         {
-            importVersionMetadata(nodeRef, version, dryRun);
+            importVersionMetadata(nodeRef, version, dryRun, preserveNodeUuids);
         }
         
         if (version.hasContent())
@@ -496,29 +591,10 @@ public final class BatchImporterImpl
     }
     
     
-
-    /**
-     * True if the property is (or must be treated as) <code>d:content</code>.
-     * Used to honour ACS content-property restrictions on NodeService.
-     */
-    private final boolean isContentTypedProperty(final QName propertyQName, final Serializable value)
-    {
-        if (value instanceof ContentData)
-        {
-            return true;
-        }
-        if (ContentModel.PROP_CONTENT.equals(propertyQName))
-        {
-            return true;
-        }
-        final PropertyDefinition definition = dictionaryService.getProperty(propertyQName);
-        return definition != null && DataTypeDefinition.CONTENT.equals(definition.getDataType().getName());
-    }
-
-
     private final void importVersionMetadata(final NodeRef               nodeRef,
                                              final BulkImportItemVersion version,
-                                             final boolean               dryRun)
+                                             final boolean               dryRun,
+                                             final boolean               preserveNodeUuids)
         throws InterruptedException
     {
         String                    type     = version.getType();
@@ -570,6 +646,12 @@ public final class BatchImporterImpl
                 
                 QName        keyQName = createQName(serviceRegistry, key);
                 Serializable value    = metadata.get(key);
+
+                // Already applied at createNode when preserveNodeUuids=true; skip re-setting system UUID
+                if (preserveNodeUuids && ContentModel.PROP_NODE_UUID.equals(keyQName))
+                {
+                    continue;
+                }
 
                 // ACS ContentPropertyRestrictionInterceptor blocks setting d:content via NodeService#addProperties
                 // for non-whitelisted callers. Exported cm:content strings must never go through addProperties —

@@ -2,7 +2,7 @@
 
 # Alfresco Bulk Import Tool
 
-[![Build Status](https://travis-ci.com/pmonks/alfresco-bulk-import.svg?branch=master)](https://travis-ci.com/pmonks/alfresco-bulk-import)
+[![Build Status](https://github.com/pmonks/alfresco-bulk-import/actions/workflows/build.yml/badge.svg)](https://github.com/pmonks/alfresco-bulk-import/actions/workflows/build.yml)
 [![Downloads](https://img.shields.io/github/downloads/pmonks/alfresco-bulk-import/latest/total.svg)](https://github.com/pmonks/alfresco-bulk-import/releases)
 [![Open Issues](https://img.shields.io/github/issues/pmonks/alfresco-bulk-import.svg)](https://github.com/pmonks/alfresco-bulk-import/issues)
 [![License](https://img.shields.io/github/license/pmonks/alfresco-bulk-import.svg)](https://github.com/pmonks/alfresco-bulk-import/blob/master/LICENSE)
@@ -10,6 +10,10 @@
 [![Code Climate](https://codeclimate.com/github/pmonks/alfresco-bulk-import/badges/gpa.svg)](https://codeclimate.com/github/pmonks/alfresco-bulk-import)
 [![GitHub Stats](https://img.shields.io/badge/github-stats-ff5500.svg)](http://githubstats.com/pmonks/alfresco-bulk-import)
 [![Project Stats](https://www.openhub.net/p/alfresco-bulk-import/widgets/project_thin_badge.gif)](https://www.openhub.net/p/alfresco-bulk-import)
+
+## Compatibility
+* Alfresco Content Services / Community **25.3+**
+* Java **17** (build and runtime)
 
 ## What Is It?
 A high performance bulk import tool for the open source [Alfresco Document
@@ -20,6 +24,33 @@ Management System](http://www.alfresco.org/).
 Why yes.  Alfresco's built-in mechanisms for moving large amounts of content into the repository (the various [file-server protocols](http://docs.alfresco.com/5.0/concepts/protocols-about.html), the venerable [ACP mechanism](http://docs.alfresco.com/3.4/concepts/acp-files.html), the mind-bogglingly inefficient [CMIS standard](https://www.oasis-open.org/committees/cmis/) etc.) all suffer from a variety of limitations that make them a lot slower than the core Alfresco repository.  This tool cuts out virtually all of that nonsense, attempts to maximise "mechanical sympathy" (which, for Alfresco, basically means treating your database nicely), and makes one or two large and opinionated assumptions that allows it to be a lot faster than anything else out there.
 
 In terms of benchmarks, the old v1.x versions of the tool have regularly demonstrated sustained ingestion rates of over 500 documents per second in production environments, and in testing, the v2.x version has been shown to be up to 4X faster than 1.x (in specific circumstances, notably for streaming imports).
+
+## Build
+Requires JDK 17 and Maven 3.8+:
+
+```bash
+mvn -B clean verify
+```
+
+The AMP is produced at:
+
+* `amp/target/alfresco-bulk-import-3.0.0-SNAPSHOT.amp`
+* `contrib/sources/sample-source/target/sample-bulk-import-source-3.0.0-SNAPSHOT.amp` (optional sample source)
+
+## Installation (AMP)
+Install into the Alfresco repository WAR with the Module Management Tool:
+
+```bash
+java -jar $TOMCAT_HOME/webapps/alfresco/WEB-INF/lib/alfresco-mmt*.jar \
+  install amp/target/alfresco-bulk-import-*.amp \
+  $TOMCAT_HOME/webapps/alfresco.war
+```
+
+For Docker-based deployments, apply the AMP in a custom image build (for example via
+`Dockerfile` + `alfresco-mmt.jar install ... /usr/local/tomcat/webapps/alfresco.war`)
+before starting the container.
+
+After restart, open the UI at `/alfresco/s/bulk/import` (admin user).
 
 ## Documentation
  * [Installation](https://github.com/pmonks/alfresco-bulk-import/wiki/Installation)

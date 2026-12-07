@@ -22,6 +22,11 @@ package org.alfresco.extension.bulkimport.source.fs;
 
 import java.io.File;
 import java.io.Serializable;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
@@ -36,6 +41,7 @@ import org.alfresco.service.cmr.dictionary.DictionaryService;
 import org.alfresco.service.cmr.dictionary.PropertyDefinition;
 import org.alfresco.service.namespace.NamespaceService;
 import org.alfresco.service.namespace.QName;
+import org.alfresco.util.ISO8601DateFormat;
 
 import static org.alfresco.extension.bulkimport.util.LogUtils.*;
 
@@ -60,6 +66,15 @@ abstract class AbstractMapBasedMetadataLoader
     private final static String PROPERTY_NAME_SEPARATOR       = "separator";
 
     private final static String DEFAULT_SEPARATOR = ",";
+
+    /**
+     * Non-ISO8601 datetime format historically written by alfresco-bulk-export
+     * (e.g. "2026-12-07 17:04:34"). Alfresco's TypeConverter only accepts ISO8601.
+     */
+    private final static DateTimeFormatter BULK_EXPORT_DATE_TIME =
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private final static DateTimeFormatter BULK_EXPORT_DATE =
+        DateTimeFormatter.ofPattern("yyyy-MM-dd");
     
     protected final NamespaceService  namespaceService;
     protected final DictionaryService dictionaryService;
@@ -253,9 +268,18 @@ abstract class AbstractMapBasedMetadataLoader
     
 
     /**
-     * This method performs mapping for property values.  Right now this means mapping from the value "NOW" to today's date/time
-     * for d:date and d:datetime properties.
-     * 
+     * Maps property values for dictionary-typed properties.
+     * <p>
+     * For <code>d:date</code> / <code>d:datetime</code>:
+     * <ul>
+     *   <li><code>"NOW"</code> becomes the current timestamp</li>
+     *   <li>ISO8601 strings are parsed via {@link ISO8601DateFormat}</li>
+     *   <li>bulk-export style strings (<code>yyyy-MM-dd HH:mm:ss</code> /
+     *       <code>yyyy-MM-dd</code>) are also accepted and converted to {@link Date}</li>
+     * </ul>
+     * Returning a {@link Date} (instead of a raw String) avoids Alfresco's
+     * String→Date TypeConverter rejecting non-ISO8601 values.
+     *
      * @param dataType The data type of the property <i>(must not be null)</i>.
      * @param value    The current value <i>(may be null)</i>.
      * @return The mapped value <i>(may be null)</i>.
@@ -263,15 +287,66 @@ abstract class AbstractMapBasedMetadataLoader
     private final Serializable mapValue(final DataTypeDefinition dataType, final Serializable value)
     {
         Serializable result = value;
-        
-        if ((DataTypeDefinition.DATE.equals(dataType.getName()) ||
-             DataTypeDefinition.DATETIME.equals(dataType.getName())) &&
-            "NOW".equals(value))
+
+        if (value != null &&
+            (DataTypeDefinition.DATE.equals(dataType.getName()) ||
+             DataTypeDefinition.DATETIME.equals(dataType.getName())))
         {
-            result = new Date();
+            if ("NOW".equals(value))
+            {
+                result = new Date();
+            }
+            else if (value instanceof String)
+            {
+                result = parseDateProperty((String) value);
+            }
         }
-        
+
         return(result);
+    }
+
+
+    /**
+     * Parses a date/datetime property string into a {@link Date}.
+     * Accepts ISO8601 and the historical bulk-export formats.
+     */
+    private final Date parseDateProperty(final String source)
+    {
+        // Preferred / documented format
+        try
+        {
+            return ISO8601DateFormat.parse(source);
+        }
+        catch (final RuntimeException e)
+        {
+            // Fall through to legacy formats (ISO8601DateFormat throws AlfrescoRuntimeException)
+        }
+
+        // alfresco-bulk-export: "yyyy-MM-dd HH:mm:ss" (UTC)
+        try
+        {
+            final LocalDateTime localDateTime = LocalDateTime.parse(source, BULK_EXPORT_DATE_TIME);
+            return Date.from(localDateTime.toInstant(ZoneOffset.UTC));
+        }
+        catch (final DateTimeParseException e)
+        {
+            // Fall through
+        }
+
+        // Date-only: "yyyy-MM-dd"
+        try
+        {
+            final LocalDate localDate = LocalDate.parse(source, BULK_EXPORT_DATE);
+            return Date.from(localDate.atStartOfDay().toInstant(ZoneOffset.UTC));
+        }
+        catch (final DateTimeParseException e)
+        {
+            // Fall through
+        }
+
+        throw new IllegalArgumentException(
+            "Unable to parse date/datetime value '" + source +
+            "'. Expected ISO8601 (e.g. 2026-12-07T17:04:34.000Z) or yyyy-MM-dd[ HH:mm:ss].");
     }
 
 }

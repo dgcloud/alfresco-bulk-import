@@ -39,8 +39,12 @@ import org.alfresco.repo.transaction.RetryingTransactionHelper;
 import org.alfresco.repo.transaction.RetryingTransactionHelper.RetryingTransactionCallback;
 import org.alfresco.repo.version.VersionModel;
 import org.alfresco.service.ServiceRegistry;
+import org.alfresco.service.cmr.dictionary.DataTypeDefinition;
+import org.alfresco.service.cmr.dictionary.DictionaryService;
+import org.alfresco.service.cmr.dictionary.PropertyDefinition;
 import org.alfresco.service.cmr.model.FileInfo;
 import org.alfresco.service.cmr.model.FileNotFoundException;
+import org.alfresco.service.cmr.repository.ContentData;
 import org.alfresco.service.cmr.repository.ContentService;
 import org.alfresco.service.cmr.repository.ContentWriter;
 import org.alfresco.service.cmr.repository.InvalidNodeRefException;
@@ -73,11 +77,12 @@ public final class BatchImporterImpl
 
     private final static String REGEX_SPLIT_PATH_ELEMENTS = "[\\\\/]+";
 
-    private final ServiceRegistry serviceRegistry;
-    private final BehaviourFilter behaviourFilter;
-    private final NodeService     nodeService;
-    private final VersionService  versionService;
-    private final ContentService  contentService;
+    private final ServiceRegistry    serviceRegistry;
+    private final BehaviourFilter    behaviourFilter;
+    private final NodeService        nodeService;
+    private final VersionService     versionService;
+    private final ContentService     contentService;
+    private final DictionaryService  dictionaryService;
     
     
     private final WritableBulkImportStatus importStatus;
@@ -97,9 +102,10 @@ public final class BatchImporterImpl
         this.behaviourFilter = behaviourFilter;
         this.importStatus    = importStatus;
         
-        this.nodeService    = serviceRegistry.getNodeService();
-        this.versionService = serviceRegistry.getVersionService();
-        this.contentService = serviceRegistry.getContentService();
+        this.nodeService       = serviceRegistry.getNodeService();
+        this.versionService    = serviceRegistry.getVersionService();
+        this.contentService    = serviceRegistry.getContentService();
+        this.dictionaryService = serviceRegistry.getDictionaryService();
     }
     
 
@@ -490,6 +496,26 @@ public final class BatchImporterImpl
     }
     
     
+
+    /**
+     * True if the property is (or must be treated as) <code>d:content</code>.
+     * Used to honour ACS content-property restrictions on NodeService.
+     */
+    private final boolean isContentTypedProperty(final QName propertyQName, final Serializable value)
+    {
+        if (value instanceof ContentData)
+        {
+            return true;
+        }
+        if (ContentModel.PROP_CONTENT.equals(propertyQName))
+        {
+            return true;
+        }
+        final PropertyDefinition definition = dictionaryService.getProperty(propertyQName);
+        return definition != null && DataTypeDefinition.CONTENT.equals(definition.getDataType().getName());
+    }
+
+
     private final void importVersionMetadata(final NodeRef               nodeRef,
                                              final BulkImportItemVersion version,
                                              final boolean               dryRun)
@@ -544,6 +570,16 @@ public final class BatchImporterImpl
                 
                 QName        keyQName = createQName(serviceRegistry, key);
                 Serializable value    = metadata.get(key);
+
+                // ACS ContentPropertyRestrictionInterceptor blocks setting d:content via NodeService#addProperties
+                // for non-whitelisted callers. Exported cm:content strings must never go through addProperties —
+                // streaming content is written via ContentService.getWriter. In-place ContentData is allowed
+                // (this class is whitelisted) and must remain for contentIsInPlace imports.
+                if (isContentTypedProperty(keyQName, value) && !(value instanceof ContentData))
+                {
+                    if (trace(log)) trace(log, "Skipping content property '" + key + "' from metadata (will stream via ContentService if content file exists).");
+                    continue;
+                }
                 
                 qNamedMetadata.put(keyQName, value);
             }
